@@ -7,6 +7,7 @@ import zipfile
 import folium
 import geopandas as gpd
 import pandas as pd
+import numpy as np
 import plotly.express as px
 import streamlit as st
 from streamlit_folium import st_folium
@@ -69,11 +70,11 @@ aoi_is_vector = False
 if aoi_mode == "Bounding box":
     st.sidebar.caption("Coordinates are WGS84 (EPSG:4326), in decimal degrees.")
     c1, c2 = st.sidebar.columns(2)
-    west = c1.number_input("West / min lon", value=-67.5799499148, format="%.6f")
-    south = c2.number_input("South / min lat", value=-69.9072878847, format="%.6f")
+    west = c1.number_input("West / min lon", value=-67.144161, format="%.6f")
+    south = c2.number_input("South / min lat", value=-70.000587, format="%.6f")
     c3, c4 = st.sidebar.columns(2)
-    east = c3.number_input("East / max lon", value=-64.1051930129, format="%.6f")
-    north = c4.number_input("North / max lat", value=-69.2613136001, format="%.6f")
+    east = c3.number_input("East / max lon", value=-64.428852, format="%.6f")
+    north = c4.number_input("North / max lat", value=-69.073101, format="%.6f")
     try:
         aoi_gdf = build_aoi_from_bbox(west, south, east, north)
         bbox = (west, south, east, north)
@@ -274,6 +275,7 @@ with summary_tab:
                 values="valid_granules",
             )
             .reindex(index=months, columns=years)
+            .replace(0, np.nan)  # If there are 0 valid images, leave the cell blank
         )
 
         fig = px.imshow(
@@ -307,7 +309,23 @@ with summary_tab:
         # 2. Monthly glacier AOI coverage
         # ---------------------------------------------------------
         if aoi_for_results is not None:
-            monthly_coverage = monthly_summary(df_all, aoi_for_results)
+            
+            # Only include stereo-valid granules when calculating monthly spatial coverage
+            stereo_valid_df = df_all[
+                df_all["stereo_status"].eq("Stereo-valid")
+            ].copy()
+
+            if not stereo_valid_df.empty:
+                monthly_coverage = monthly_summary(stereo_valid_df, aoi_for_results)
+
+                coverage_heatmap = (
+                    monthly_coverage.pivot(
+                        index="month_num",
+                        columns="year",
+                        values="pct_aoi_covered",
+                    )
+                    .reindex(index=months, columns=years)
+                )
 
             coverage_heatmap = (
                 monthly_coverage.pivot(
@@ -330,7 +348,7 @@ with summary_tab:
                     "y": "Acquisition month",
                     "color": "AOI covered (%)",
                 },
-                title="Monthly ASTER Coverage of Area of Interest",
+                title="Monthly AOI Coverage from Stereo-Valid ASTER Granules",
             )
 
             fig.update_yaxes(
